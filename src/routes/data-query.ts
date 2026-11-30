@@ -67,7 +67,11 @@ export const addRoute = (env: RouteInitEnvironment) => {
             }
             client.realtimeQueries[queryId] = { path, query, options };
 
-            const sendEvent = async (event) => {
+            const sendEvent = async (event: {
+                name: 'add' | 'change' | 'remove';
+                path: string;
+                value: any;
+            }) => {
                 try {
                     const client = env.clients.get(clientId);
                     if (!client) { return cancelSubscription?.(); } // Not connected, stop subscription
@@ -75,8 +79,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
                     if (!access.allow) {
                         return cancelSubscription?.(); // Access denied, stop subscription
                     }
-                    event.query_id = queryId;
-                    const data = Transport.serialize(event);
+                    const data = Transport.serialize({ ...event, query_id: queryId });
                     client.socket.emit('query-event', data);
                 }
                 catch (err: any) {
@@ -85,7 +88,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
                 }
             };
             options.eventHandler = (event) => {
-                sendEvent(event);
+                sendEvent(event as any);
             };
         }
         try {
