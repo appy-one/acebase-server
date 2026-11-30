@@ -244,10 +244,10 @@ export class PathBasedRules {
         };
         const env = {
             now: Date.now(),
-            auth: user || null,
+            auth: user ?? null,
             operation,
-            vars: {},
-            context: typeof data?.context === 'object' && data.context !== null ? { ...data.context } : {},
+            vars: {} as Record<string, string>,
+            context: (typeof data?.context === 'object' && data.context !== null ? { ...data.context } : {}) as Record<string, any>,
         };
         const pathInfo = PathInfo.get(path);
         const pathKeys = pathInfo.keys.slice();
@@ -318,21 +318,26 @@ export class PathBasedRules {
             if (pathKeys.length === 0) {
                 break;
             }
-            let nextKey = pathKeys.shift() as typeof pathKeys[0];
-            currentPath = PathInfo.get(currentPath).childPath(nextKey);
+            const nextPathKey = pathKeys.shift() as typeof pathKeys[0];
+            currentPath = PathInfo.get(currentPath).childPath(nextPathKey);
             // if nextKey is '*' or '$something', rule[nextKey] will be undefined (or match a variable) so there is no
             // need to change things here for usage of wildcard paths in subscriptions
-            if (typeof rule[nextKey] === 'undefined') {
+            let nextKey: typeof nextPathKey | undefined = nextPathKey;
+            if (typeof rule[nextPathKey] === 'undefined') {
                 // Check if current rule has a wildcard child
-                const wildcardKey = Object.keys(rule).find(key => key ==='*' || key[0] === '$');
+                const wildcardKey: string | undefined = Object.keys(rule).find((key) => key ==='*' || key[0] === '$');
                 if (wildcardKey) {
-                    env[wildcardKey] = nextKey;
-                    env.vars[wildcardKey] = nextKey;
+                    (env as any)[wildcardKey] = nextKey; // TODO: check if this is used anywhere
+                    env.vars[wildcardKey] = nextKey.toString();
                 }
                 nextKey = wildcardKey;
             }
-            nextKey && rulePathKeys.push(nextKey);
-            rule = rule[nextKey];
+            if (nextKey) {
+                rulePathKeys.push(nextKey);
+                rule = rule[nextKey];
+            } else {
+                rule = undefined;
+            }
         }
 
         // Now dig deeper to check nested .validate rules
