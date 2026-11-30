@@ -1,6 +1,6 @@
 import { SchemaValidationError } from 'acebase';
 import { ID, Transport, Api, PathInfo } from 'acebase-core';
-import { AccessRuleValidationError } from '../rules';
+import { AccessDeniedResult, AccessRuleValidationError } from '../rules';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendBadRequestError, sendError, sendUnauthorizedError, sendUnexpectedError } from '../shared/error';
 import { isAdmin } from '../shared/admin';
@@ -96,7 +96,7 @@ export const addRoutes = (env: RouteInitEnvironment) => {
                 return promise;
             }, { context: tx.context });
         }
-        catch (err) {
+        catch (err: any) {
             await tx?.finish(); // Finish without value to cancel the transaction
             env.debug.error(`failed to start transaction on "${tx.path}":`, err);
             env.log.error(LOG_ACTION, err.code ?? 'unexpected', LOG_DETAILS, typeof err.code === 'undefined' ? err : null);
@@ -125,7 +125,7 @@ export const addRoutes = (env: RouteInitEnvironment) => {
             // Check again if a 'write' to this path is allowed by this user
             let access = await env.rules.isOperationAllowed(req.user, tx.path, 'set');
             if (!access.allow) {
-                throw new AccessRuleValidationError(access);
+                throw new AccessRuleValidationError(access as AccessDeniedResult);
             }
 
             let cancel = false;
@@ -148,7 +148,7 @@ export const addRoutes = (env: RouteInitEnvironment) => {
             // Check if the value to be written is allowed
             access = await env.rules.isOperationAllowed(req.user, tx.path, 'set', { value: newValue, context: tx.context });
             if (!access.allow) {
-                throw new AccessRuleValidationError(access);
+                throw new AccessRuleValidationError(access as AccessDeniedResult);
             }
 
             const result = await tx.finish(newValue);
@@ -160,7 +160,7 @@ export const addRoutes = (env: RouteInitEnvironment) => {
 
             res.send('done');
         }
-        catch (err) {
+        catch (err: any) {
             tx.finish(); // Finish without value cancels the transaction
             if (err instanceof AccessRuleValidationError) {
                 const access = err.result;

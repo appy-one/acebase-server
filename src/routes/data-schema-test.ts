@@ -40,7 +40,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
             res.contentType('application/json').send(result);
         }
-        catch(err) {
+        catch(err: any) {
             sendError(res, err);
         }
     });

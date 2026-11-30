@@ -61,7 +61,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
             await env.db.indexes.create(path, data.key, data.options);
             res.contentType('application/json').send({ success: true });
         }
-        catch(err) {
+        catch(err: any) {
             env.debug.error(`failed to perform index action`, err);
             sendError(res, err);
         }

@@ -1,4 +1,4 @@
-import { PathInfo, Transport } from 'acebase-core';
+import { DataRetrievalOptions, PathInfo, Transport } from 'acebase-core';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendUnauthorizedError, sendUnexpectedError } from '../shared/error';
 
@@ -19,8 +19,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
             return sendUnauthorizedError(res, access.code, access.message);
         }
 
-        // const options: { include?: string[]; exclude?: string[]; child_objects?: boolean } = {};
-        const options: Parameters<typeof env.db.api.get>[1] = {};
+        const options: DataRetrievalOptions = {};
         if (req.query.include) {
             options.include = req.query.include.split(',');
         }
@@ -38,7 +37,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
             if (options.include) {
                 // Remove all includes for private paths
-                options.include = options.include.filter(path => !path.startsWith('__'));
+                options.include = options.include.filter(path => typeof path !== 'string' || !path.startsWith('__'));
             }
             // Add private paths to exclude
             options.exclude = [...options.exclude || [], '__auth__', '__log__'];
@@ -53,7 +52,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
         try {
             const { value, context } = await env.db.api.get(path, options);
             if (!env.config.transactions?.log) {
-                delete context.acebase_cursor;
+                delete (context as any).acebase_cursor;
             }
             const serialized = Transport.serialize(value);
 

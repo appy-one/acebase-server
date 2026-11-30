@@ -27,7 +27,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
                 text: schema.text,
             });
         }
-        catch(err) {
+        catch(err: any) {
             sendError(res, err);
         }
     });

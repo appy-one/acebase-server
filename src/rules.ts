@@ -8,7 +8,7 @@ import { isAdmin } from './shared/admin';
 
 type PathRuleFunctionEnvironment = {
     now: number;
-    auth: Pick<DbUserAccountDetails, 'uid'>;
+    auth: Pick<DbUserAccountDetails, 'uid' | 'roles'> | null;
     operation: string;
     context: any;
     vars: any;
@@ -44,6 +44,7 @@ type PathRules = object & {
     '.write'?: PathRule;
 
     // special read rules for all nested data
+    '.get'?: PathRule;
     '.query'?: PathRule;
     '.export'?: PathRule;
     '.reflect'?: PathRule;
@@ -58,14 +59,19 @@ type PathRules = object & {
 
     // custom validation code on data being written to the target path
     '.validate'?: string | PathRuleFunction;
+
+    // Child key rules
+    [key: string]: any;
 }
 type RulesData = {
     rules: PathRules;
 }
 export type RuleValidationFailCode = 'rule' | 'no_rule' | 'private' | 'exception';
-export type HasAccessResult = { allow: boolean; code?: RuleValidationFailCode; message?: string; rule?: PathRule; rulePath?: string; details?: Error } & ({ allow: true } | { allow: false; code: RuleValidationFailCode; message: string; rule?: PathRule; rulePath?: string; details?: Error });
+export type AccessAllowedResult = { allow: true; code?: undefined; message?: undefined; rule?: PathRule; rulePath?: string; details?: undefined };
+export type AccessDeniedResult = { allow: false; code: RuleValidationFailCode; message: string; rule?: PathRule; rulePath?: string; details?: Error };
+export type HasAccessResult = AccessAllowedResult | AccessDeniedResult;
 export class AccessRuleValidationError extends Error {
-    constructor(public result: HasAccessResult) {
+    constructor(public result: AccessDeniedResult) {
         super(result.message);
     }
 }
@@ -97,7 +103,7 @@ export class PathBasedRules {
                 }
                 return obj;
             }
-            catch (err) {
+            catch (err: any) {
                 env.debug.error(`Failed to read rules from "${rulesFilePath}": ${err.message}`);
                 return defaultRules;
             }
@@ -243,7 +249,7 @@ export class PathBasedRules {
         };
         const pathInfo = PathInfo.get(path);
         const pathKeys = pathInfo.keys.slice();
-        let rule = this.accessRules.rules;
+        let rule: PathRules | undefined = this.accessRules.rules;
         const rulePathKeys = [] as typeof pathKeys;
         let currentPath = '';
         let isAllowed = false;
@@ -297,7 +303,7 @@ export class PathBasedRules {
                             return { allow: false, code: 'rule', message: `${operation} operation denied to path "${path}" by set rule`, rule, rulePath };
                         }
                     }
-                    catch (err) {
+                    catch (err: any) {
                         // If rule execution throws an exception, don't allow. Can happen when rule is "auth.uid === '...'", and auth is null because the user is not signed in
                         return { allow: false, code: 'exception', message: `${operation} operation denied to path "${path}" by set rule`, rule, rulePath, details: err };
                     }
@@ -402,7 +408,7 @@ export class PathBasedRules {
                         if (result === 'cascade') {
                             this.debug.warn(`Rule at path ${validatePath} returned "cascade", but ${validateEnv.operation} rules always cascade`);
                         }
-                        else if (!['cascade', 'deny', 'allow', true, false].includes(result)) {
+                        else if (!['cascade', 'deny', 'allow', true, false].includes(result as any)) {
                             this.debug.warn(`${validateEnv.operation} rule for path ${validatePath} possibly returned an unintentional value (${JSON.stringify(result)}) which results in outcome "${result ? 'allow' : 'deny'}"`);
                         }
                         if (['cascade', 'deny', 'allow'].includes(result as string)) { return result as 'cascade' | 'deny' | 'allow'; }
@@ -412,7 +418,7 @@ export class PathBasedRules {
                         return { allow: false, code: 'rule', message: `${operation} operation denied to path "${path}" by set rule`, rule: check.validate, rulePath: validatePath };
                     }
                 }
-                catch (err) {
+                catch (err: any) {
                     // If rule execution throws an exception, don't allow. Can happen when rule is "auth.uid === '...'", and auth is null because the user is not signed in
                     return { allow: false, code: 'exception', message: `${operation} operation denied to path "${path}" by set rule`, rule: check.validate, rulePath: validatePath, details: err };
                 }

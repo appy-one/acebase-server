@@ -40,7 +40,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
             await ref.import(read, { format, suppress_events });
             res.send({ success: true });
         }
-        catch (err) {
+        catch (err: any) {
             env.debug.error(`Error importing data for path "/${path}": `, err);
             if (!res.headersSent) {
                 res.statusCode = 500;

@@ -75,8 +75,8 @@ export const addRoute = (env: RouteInitEnvironment) => {
                     const data = Transport.serialize(event);
                     client.socket.emit('query-event', data);
                 }
-                catch (err) {
-                    env.debug.error(`Unexpected error orccured trying to send event`);
+                catch (err: any) {
+                    env.debug.error(`Unexpected error orccured trying to send event to client ${clientId}:`, event);
                     env.debug.error(err);
                 }
             };
