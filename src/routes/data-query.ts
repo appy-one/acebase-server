@@ -62,6 +62,9 @@ export const addRoute = (env: RouteInitEnvironment) => {
             const queryId = data.query_id;
             const clientId = data.client_id;
             const client = env.clients.get(clientId);
+            if (!client) {
+                return sendError(res, { code: 'not_connected', message: 'No websocket connection' });
+            }
             client.realtimeQueries[queryId] = { path, query, options };
 
             const sendEvent = async (event) => {
