@@ -94,7 +94,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
             res.send(result);
         }
         catch (err: any) {
-            res.status(500).send(`${err?.stack ?? err?.message ?? err}` as any);
+            env.debug.error(`Error reflecting data for path "/${path}": `, err);
         }
     });
 

@@ -28,6 +28,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
             });
         }
         catch(err: any) {
+            env.debug.error(`Error getting schema for path "/${path}": `, err);
             sendError(res, err);
         }
     });

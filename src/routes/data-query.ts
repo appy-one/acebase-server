@@ -97,7 +97,8 @@ export const addRoute = (env: RouteInitEnvironment) => {
             res.setHeader('AceBase-Context', JSON.stringify(context));
             res.send(Transport.serialize(response));
         }
-        catch(err) {
+        catch(err: any) {
+            env.debug.error(`Error querying data for path "/${path}": `, err);
             sendError(res, { code: 'unknown', message: err.message });
         }
     });

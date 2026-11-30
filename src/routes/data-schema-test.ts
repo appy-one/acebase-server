@@ -1,4 +1,4 @@
-import { ISchemaCheckResult, SchemaDefinition, Transport, IAceBaseSchemaInfo } from 'acebase-core';
+import { ISchemaCheckResult, SchemaDefinition, Transport, IAceBaseSchemaInfo, PathInfo } from 'acebase-core';
 import adminOnly from '../middleware/admin-only';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendError } from '../shared/error';
@@ -41,6 +41,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
             res.contentType('application/json').send(result);
         }
         catch(err: any) {
+            env.debug.error(`Error testing schema for path "/${path}": `, err);
             sendError(res, err);
         }
     });

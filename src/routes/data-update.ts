@@ -84,7 +84,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
                 sendBadRequestError(res, err);
             }
             else {
-                env.debug.error(`failed to update "${path}":`, err);
+                env.debug.error(`Error updating data for path "/${path}": `, err);
                 env.log.error(LOG_ACTION, 'unexpected', LOG_DETAILS, err);
                 sendError(res, err);
             }
