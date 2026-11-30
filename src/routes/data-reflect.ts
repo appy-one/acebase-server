@@ -1,7 +1,7 @@
 import { IReflectionChildrenInfo, IReflectionNodeInfo, PathInfo } from 'acebase-core';
 import { AccessCheckOperation, HasAccessResult } from '../rules';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
-import { sendUnauthorizedError } from '../shared/error';
+import { sendUnauthorizedError, sendUnexpectedError } from '../shared/error';
 import { isAdmin } from '../shared/admin';
 
 export type RequestQuery = { type: 'info'|'children'; impersonate?: string };
@@ -95,6 +95,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
         }
         catch (err: any) {
             env.debug.error(`Error reflecting data for path "/${path}": `, err);
+            sendUnexpectedError(res, err);
         }
     });
 
