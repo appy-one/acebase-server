@@ -1,6 +1,6 @@
 import { PathInfo, Transport } from 'acebase-core';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
-import { sendUnauthorizedError } from '../shared/error';
+import { sendUnauthorizedError, sendUnexpectedError } from '../shared/error';
 
 export type RequestQuery = { include?: string; exclude?: string; child_objects?: 'true' | 'false' };
 export type RequestBody = null;
@@ -65,7 +65,8 @@ export const addRoute = (env: RouteInitEnvironment) => {
             });
         }
         catch (err: any) {
-            res.status(500).send(`${err?.stack ?? err?.message ?? err}` as any);
+            env.debug.error(`Error getting data for path "/${path}": `, err);
+            sendUnexpectedError(res, err);
         }
     });
 

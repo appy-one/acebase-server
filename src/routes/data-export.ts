@@ -1,6 +1,6 @@
 import { PathInfo } from 'acebase-core';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
-import { sendUnauthorizedError } from '../shared/error';
+import { sendUnauthorizedError, sendUnexpectedError } from '../shared/error';
 
 export type RequestQuery = {
     format?: 'json';
@@ -38,7 +38,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
         catch (err: any) {
             env.debug.error(`Error exporting data for path "/${path}": `, err);
             if (!res.headersSent) {
-                res.status(500).send(`${err?.stack ?? err?.message ?? err}`);
+                sendUnexpectedError(res, err);
             }
         }
         finally {
