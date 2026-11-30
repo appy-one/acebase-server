@@ -8,7 +8,7 @@ import { isAdmin } from '../shared/admin';
 export const TRANSACTION_TIMEOUT_MS = 10000; // 10s to finish a started transaction
 
 export class DataTransactionError extends Error {
-    constructor(public code: 'invalid_serialized_value', message: string) {
+    constructor(public code: 'invalid_serialized_value' | 'wrong_state', message: string) {
         super(message);
     }
 }
@@ -35,7 +35,15 @@ export type FinishResponseBody = 'done'     // 200
 
 export type FinishRequest = RouteRequest<FinishRequestQuery, FinishRequestBody, FinishResponseBody>;
 
-type Transaction = { id: string; started: number; path: string; context: any; finish?: (val?: any) => ReturnType<Api['transaction']>; timeout: NodeJS.Timeout };
+type Transaction = {
+    id: string;
+    state: 'pending' | 'started' | 'finished' | 'timeout';
+    started: number;
+    path: string;
+    context: any;
+    finish?: (val?: any) => ReturnType<Api['transaction']>;
+    timeout: NodeJS.Timeout
+};
 
 export const addRoutes = (env: RouteInitEnvironment) => {
 
@@ -58,13 +66,16 @@ export const addRoutes = (env: RouteInitEnvironment) => {
         // Start transaction
         const tx: Transaction = {
             id: ID.generate(),
+            state: 'pending',
             started: Date.now(),
             path: PathInfo.get(data.path).path,
             context: req.context,
             finish: undefined,
             timeout: setTimeout(() => {
+                tx.state = 'timeout';
                 _transactions.delete(tx.id);
-                tx.finish();  // Finish without value cancels the transaction
+                tx.finish?.();  // Finish without value cancels the transaction
+                env.log.error(LOG_ACTION, 'timeout', LOG_DETAILS);
             }, TRANSACTION_TIMEOUT_MS),
         };
         _transactions.set(tx.id, tx);
@@ -74,6 +85,12 @@ export const addRoutes = (env: RouteInitEnvironment) => {
 
             // const ref = db.ref(tx.path);
             const donePromise = env.db.api.transaction(tx.path, async (val) => {
+                if (tx.state !== 'pending') {
+                    // state is 'timeout', already 'started' or 'finished'
+                    env.debug.error(`Transaction ${tx.id} has state "${tx.state}", canceling transaction`);
+                    return; // Return undefined to cancel transaction
+                }
+                tx.state = 'started';
                 env.debug.verbose(`Transaction ${tx.id} started with value: `, val);
 
                 const access = await env.rules.isOperationAllowed(req.user, data.path, 'get', { value: val, context: req.context });
@@ -88,6 +105,7 @@ export const addRoutes = (env: RouteInitEnvironment) => {
                     tx.finish = (val: any) => {
                         env.debug.verbose(`Transaction ${tx.id} finishing with value: `, val);
                         _transactions.delete(tx.id);
+                        tx.state = 'finished';
                         resolve(val);
                         return donePromise;
                     };
@@ -97,7 +115,7 @@ export const addRoutes = (env: RouteInitEnvironment) => {
             }, { context: tx.context });
         }
         catch (err: any) {
-            await tx?.finish(); // Finish without value to cancel the transaction
+            await tx.finish?.(); // Finish without value to cancel the transaction
             env.debug.error(`failed to start transaction on "${tx.path}":`, err);
             env.log.error(LOG_ACTION, err.code ?? 'unexpected', LOG_DETAILS, typeof err.code === 'undefined' ? err : null);
             sendUnexpectedError(res, err);
@@ -122,6 +140,11 @@ export const addRoutes = (env: RouteInitEnvironment) => {
 
         // Finish transaction
         try {
+            if (!tx.finish) {
+                env.log.error(LOG_ACTION, 'wrong_state', { ...LOG_DETAILS, id: data.id, tx_path: tx?.path ?? null });
+                throw new DataTransactionError('wrong_state', 'Transaction has wrong state, did it timeout before it started?');
+            }
+
             // Check again if a 'write' to this path is allowed by this user
             let access = await env.rules.isOperationAllowed(req.user, tx.path, 'set');
             if (!access.allow) {
@@ -161,7 +184,7 @@ export const addRoutes = (env: RouteInitEnvironment) => {
             res.send('done');
         }
         catch (err: any) {
-            tx.finish(); // Finish without value cancels the transaction
+            tx.finish?.(); // Finish without value cancels the transaction
             if (err instanceof AccessRuleValidationError) {
                 const access = err.result;
                 env.log.error(LOG_ACTION, 'unauthorized', { ...LOG_DETAILS, rule_code: access.code, rule_path: access.rulePath ?? null }, access.details);
