@@ -1,5 +1,6 @@
+import { PathInfo } from 'acebase-core';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
-import { sendUnauthorizedError } from '../shared/error';
+import { sendUnauthorizedError, sendUnexpectedError } from '../shared/error';
 
 export type RequestQuery = null;
 export type RequestBody = null;
@@ -10,7 +11,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.get(`/exists/${env.db.name}/*`, async (req: Request, res) => {
         // Exists query
-        const path = req.path.slice(env.db.name.length + 9);
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 9)).path;
         const access = await env.rules.isOperationAllowed(req.user, path, 'exists', { context: req.context });
         if (!access.allow) {
             return sendUnauthorizedError(res, access.code, access.message);
@@ -21,7 +22,8 @@ export const addRoute = (env: RouteInitEnvironment) => {
             res.send({ exists });
         }
         catch(err: any) {
-            res.status(500).send(`${err?.stack ?? err?.message ?? err}` as any);
+            env.debug.error(`Error checking existance of path "/${path}": `, err);
+            sendUnexpectedError(res, err);
         }
     });
 

@@ -1,4 +1,4 @@
-import { QueryOptions, Transport } from 'acebase-core';
+import { QueryOptions, Transport, PathInfo } from 'acebase-core';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendError, sendUnauthorizedError } from '../shared/error';
 
@@ -42,7 +42,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.post(`/query/${env.db.name}/*`, async (req: Request, res) => {
         // Execute query
-        const path = req.path.slice(env.db.name.length + 8);
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 8)).path;
         const access = await env.rules.isOperationAllowed(req.user, path, 'query', { context: req.context });
         if (!access.allow) {
             return sendUnauthorizedError(res, access.code, access.message);

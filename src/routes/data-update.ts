@@ -1,5 +1,5 @@
 import { SchemaValidationError } from 'acebase';
-import { Transport } from 'acebase-core';
+import { Transport, PathInfo } from 'acebase-core';
 import { AccessRuleValidationError, RuleValidationFailCode } from '../rules';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendBadRequestError, sendError, sendUnauthorizedError } from '../shared/error';
@@ -25,7 +25,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.post(`/data/${env.db.name}/*`, async (req: Request, res) => {
 
-        const path = req.path.slice(env.db.name.length + 7);
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 7)).path;
         const LOG_ACTION = 'data.update';
         const LOG_DETAILS = { ip: req.ip, uid: req.user?.uid ?? null, path };
 

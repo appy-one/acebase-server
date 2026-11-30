@@ -23,7 +23,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.get(`/reflect/${env.db.name}/*`, async (req: Request, res) => {
         // Reflection API
-        const path = req.path.slice(env.db.name.length + 10);
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 10)).path;
         const access = await env.rules.isOperationAllowed(req.user, path, 'reflect', { context: req.context, type: req.query.type });
         if (!access.allow) {
             return sendUnauthorizedError(res, access.code, access.message);

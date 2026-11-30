@@ -20,13 +20,15 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.post(`/schema/${env.db.name}/test`, adminOnly(env), async (req: Request, res) => {
         // tests a schema
+        let path = '';
         try {
             const data = req.body;
+            const { schema, partial } = data;
+            path = typeof data.path === 'string' ? PathInfo.get(data.path).path : '';
             if (typeof data.value?.val === 'undefined' || !['string','object','undefined'].includes(typeof data.value?.map)) {
                 return sendError(res, { code: 'invalid_serialized_value', message: 'The sent value is not properly serialized' });
             }
             const value = Transport.deserialize(data.value);
-            const { path, schema, partial } = data;
             let result: ISchemaCheckResult;
             if (schema) {
                 const definition = new SchemaDefinition(schema);

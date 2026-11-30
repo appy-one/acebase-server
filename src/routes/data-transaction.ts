@@ -1,5 +1,5 @@
 import { SchemaValidationError } from 'acebase';
-import { ID, Transport, Api } from 'acebase-core';
+import { ID, Transport, Api, PathInfo } from 'acebase-core';
 import { AccessRuleValidationError } from '../rules';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendBadRequestError, sendError, sendUnauthorizedError, sendUnexpectedError } from '../shared/error';
@@ -59,7 +59,7 @@ export const addRoutes = (env: RouteInitEnvironment) => {
         const tx: Transaction = {
             id: ID.generate(),
             started: Date.now(),
-            path: data.path,
+            path: PathInfo.get(data.path).path,
             context: req.context,
             finish: undefined,
             timeout: setTimeout(() => {

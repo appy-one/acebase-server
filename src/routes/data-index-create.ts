@@ -1,3 +1,4 @@
+import { PathInfo } from 'acebase-core';
 import adminOnly from '../middleware/admin-only';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendError } from '../shared/error';
@@ -56,7 +57,8 @@ export const addRoute = (env: RouteInitEnvironment) => {
     const handleRequest = async (req: Request, res: Response) => {
         try {
             const data = req.body;
-            await env.db.indexes.create(data.path, data.key, data.options);
+            const path = PathInfo.get(data.path).path;
+            await env.db.indexes.create(path, data.key, data.options);
             res.contentType('application/json').send({ success: true });
         }
         catch(err) {

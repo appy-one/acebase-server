@@ -1,4 +1,4 @@
-import { Transport } from 'acebase-core';
+import { PathInfo, Transport } from 'acebase-core';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendUnauthorizedError } from '../shared/error';
 
@@ -11,7 +11,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.get(`/data/${env.db.name}/*`, async (req: Request, res) => {
         // Request data
-        const path = req.path.slice(env.db.name.length + 7);
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 7)).path;
 
         // Pre-check read access
         let access = await env.rules.isOperationAllowed(req.user, path, 'get');

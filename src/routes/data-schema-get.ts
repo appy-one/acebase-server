@@ -1,3 +1,4 @@
+import { PathInfo } from 'acebase-core';
 import adminOnly from '../middleware/admin-only';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendError } from '../shared/error';
@@ -14,8 +15,8 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.get(`/schema/${env.db.name}/*`, adminOnly(env), async (req: Request, res) => {
         // Get defined schema for a specifc path
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 9)).path;
         try {
-            const path = req.path.slice(env.db.name.length + 9);
             const schema = await env.db.schema.get(path);
             if (!schema) {
                 return res.status(410).send('Not Found');
