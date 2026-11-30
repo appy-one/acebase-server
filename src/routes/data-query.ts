@@ -71,7 +71,8 @@ export const addRoute = (env: RouteInitEnvironment) => {
                 try {
                     const client = env.clients.get(clientId);
                     if (!client) { return cancelSubscription?.(); } // Not connected, stop subscription
-                    if (!(await env.rules.isOperationAllowed(client.user, event.path, 'get', { context: req.context, value: event.value })).allow) {
+                    const access = await env.rules.isOperationAllowed(client.user, event.path, 'get', { context: req.context, value: event.value });
+                    if (!access.allow) {
                         return cancelSubscription?.(); // Access denied, stop subscription
                     }
                     event.query_id = queryId;
