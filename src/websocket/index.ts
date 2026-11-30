@@ -78,7 +78,7 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
             const uid = decodePublicAccessToken(event.data.accessToken, env.tokenSalt).uid;
             client.user = env.authCache.get(uid) || null;
         }
-        catch(err) {
+        catch(err: any) {
             // no way to bind the user
             env.debug.error(`websocket: invalid access token passed to signin: ${event.data.accessToken}`);
         }
@@ -150,7 +150,7 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
             return failRequest(event.socket, event.data.req_id, 'access_denied');
         }
 
-        const callback = async (err, path: string, currentValue: any, previousValue: any, context: any) => {
+        const callback = async (err: any, path: string, currentValue: any, previousValue: any, context: any) => {
             if (!isSubscribed()) {
                 // Not subscribed anymore. Cancel sending
                 return;
@@ -259,7 +259,7 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
             return serverManager.send(event.socket, 'tx_error', { id: data.id, reason: 'access_denied' });
         }
 
-        const tx = {
+        const tx: typeof client.transactions[number] = {
             id: data.id,
             started: Date.now(),
             path: data.path,
@@ -336,7 +336,7 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
             env.debug.verbose(`Transaction ${tx.id} finished`);
             serverManager.send(event.socket, 'tx_completed', { id: tx.id, context: { cursor } });
         }
-        catch (err) {
+        catch (err: any) {
             if (!(err instanceof SocketRequestError)) {
                 // Other errors have been logged already
                 env.log.error(LOG_ACTION, 'unexpected', LOG_DETAILS, err);
