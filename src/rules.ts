@@ -217,7 +217,9 @@ export class PathBasedRules {
             // TODO: implement user.is_admin, so the default admin account can be disabled
             return allow;
         }
-        else if (path.startsWith('__')) {
+        // Normalize path, so that variations like "/__auth__", "//__auth__" or "__auth__/" cannot bypass checks
+        path = PathInfo.get(path).path;
+        if (path.startsWith('__')) {
             // NEW: with the auth database now integrated into the main database,
             // deny access to private resources starting with '__' for non-admins
             return { allow: false, code: 'private', message: `Access to private resource "${path}" not allowed` };
