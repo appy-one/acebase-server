@@ -1,7 +1,7 @@
 import { IReflectionChildrenInfo, IReflectionNodeInfo, PathInfo } from 'acebase-core';
 import { AccessCheckOperation, HasAccessResult } from '../rules';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
-import { sendUnauthorizedError } from '../shared/error';
+import { sendUnauthorizedError, sendUnexpectedError } from '../shared/error';
 import { isAdmin } from '../shared/admin';
 
 export type RequestQuery = { type: 'info'|'children'; impersonate?: string };
@@ -23,7 +23,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.get(`/reflect/${env.db.name}/*`, async (req: Request, res) => {
         // Reflection API
-        const path = req.path.slice(env.db.name.length + 10);
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 10)).path;
         const access = await env.rules.isOperationAllowed(req.user, path, 'reflect', { context: req.context, type: req.query.type });
         if (!access.allow) {
             return sendUnauthorizedError(res, access.code, access.message);
@@ -94,7 +94,8 @@ export const addRoute = (env: RouteInitEnvironment) => {
             res.send(result);
         }
         catch (err: any) {
-            res.status(500).send(`${err?.stack ?? err?.message ?? err}` as any);
+            env.debug.error(`Error reflecting data for path "/${path}": `, err);
+            sendUnexpectedError(res, err);
         }
     });
 

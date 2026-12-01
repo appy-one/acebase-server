@@ -1,6 +1,6 @@
 import { SchemaValidationError } from 'acebase';
-import { Transport } from 'acebase-core';
-import { AccessRuleValidationError, RuleValidationFailCode } from '../rules';
+import { Transport, PathInfo } from 'acebase-core';
+import { AccessDeniedResult, AccessRuleValidationError, RuleValidationFailCode } from '../rules';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendBadRequestError, sendError, sendUnauthorizedError } from '../shared/error';
 import { isAdmin } from '../shared/admin';
@@ -24,7 +24,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.put(`/data/${env.db.name}/*`, async (req: Request, res) => {
 
-        const path = req.path.slice(env.db.name.length + 7);
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 7)).path;
         const LOG_ACTION = 'data.set';
         const LOG_DETAILS = { ip: req.ip, uid: req.user?.uid ?? null, path };
 
@@ -32,7 +32,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
             // Pre-check 'write' access
             let access = await env.rules.isOperationAllowed(req.user, path, 'set');
             if (!access.allow) {
-                throw new AccessRuleValidationError(access);
+                throw new AccessRuleValidationError(access as AccessDeniedResult);
             }
 
             const data = req.body;
@@ -48,7 +48,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
             access = await env.rules.isOperationAllowed(req.user, path, 'set', { value: val, context: req.context });
             if (!access.allow) {
-                throw new AccessRuleValidationError(access);
+                throw new AccessRuleValidationError(access as AccessDeniedResult);
             }
 
             // Schema validation moved to storage, no need to check here but an early check won't do no harm!
@@ -82,7 +82,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
                 sendBadRequestError(res, err);
             }
             else {
-                env.debug.error(`failed to set "${path}":`, err);
+                env.debug.error(`Error setting data for path "/${path}": `, err);
                 env.log.error(LOG_ACTION, 'unexpected', LOG_DETAILS, err);
                 sendError(res, err);
             }

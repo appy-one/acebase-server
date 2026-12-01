@@ -1,6 +1,6 @@
 import { SchemaValidationError } from 'acebase';
-import { Transport } from 'acebase-core';
-import { AccessRuleValidationError, RuleValidationFailCode } from '../rules';
+import { Transport, PathInfo } from 'acebase-core';
+import { AccessDeniedResult, AccessRuleValidationError, RuleValidationFailCode } from '../rules';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendBadRequestError, sendError, sendUnauthorizedError } from '../shared/error';
 import { isAdmin } from '../shared/admin';
@@ -25,7 +25,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.post(`/data/${env.db.name}/*`, async (req: Request, res) => {
 
-        const path = req.path.slice(env.db.name.length + 7);
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 7)).path;
         const LOG_ACTION = 'data.update';
         const LOG_DETAILS = { ip: req.ip, uid: req.user?.uid ?? null, path };
 
@@ -33,7 +33,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
             // Pre-check 'write' access
             let access = await env.rules.isOperationAllowed(req.user, path, 'update');
             if (!access.allow) {
-                throw new AccessRuleValidationError(access);
+                throw new AccessRuleValidationError(access as AccessDeniedResult);
             }
 
             const data = req.body;
@@ -50,13 +50,13 @@ export const addRoute = (env: RouteInitEnvironment) => {
             // Check 'update' access
             access = await env.rules.isOperationAllowed(req.user, path, 'update', { value: val, context: req.context });
             if (!access.allow) {
-                throw new AccessRuleValidationError(access);
+                throw new AccessRuleValidationError(access as AccessDeniedResult);
             }
 
             // Schema validation moved to storage, no need to check here but an early check won't do no harm!
             const validation = await env.db.schema.check(path, val, true);
             if (!validation.ok) {
-                throw new SchemaValidationError(validation.reason);
+                throw new SchemaValidationError(validation.reason as string);
             }
 
             await env.db.ref(path)
@@ -69,7 +69,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
             res.send({ success: true });
         }
-        catch(err) {
+        catch(err: any) {
             if (err instanceof AccessRuleValidationError) {
                 const access = err.result;
                 env.log.error(LOG_ACTION, 'unauthorized', { ...LOG_DETAILS, rule_code: access.code, rule_path: access.rulePath ?? null, rule_error: access.details?.message ?? null });
@@ -84,7 +84,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
                 sendBadRequestError(res, err);
             }
             else {
-                env.debug.error(`failed to update "${path}":`, err);
+                env.debug.error(`Error updating data for path "/${path}": `, err);
                 env.log.error(LOG_ACTION, 'unexpected', LOG_DETAILS, err);
                 sendError(res, err);
             }

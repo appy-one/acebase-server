@@ -1,5 +1,6 @@
+import { PathInfo } from 'acebase-core';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
-import { sendUnauthorizedError } from '../shared/error';
+import { sendUnauthorizedError, sendUnexpectedError } from '../shared/error';
 
 export type RequestQuery = {
     format?: 'json';
@@ -13,7 +14,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.get(`/export/${env.db.name}/*`, async (req: Request, res) => {
         // Export API
-        const path = req.path.slice(env.db.name.length + 9);
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 9)).path;
         const access = await env.rules.isOperationAllowed(req.user, path, 'export', { context: req.context });
         if (!access.allow) {
             return sendUnauthorizedError(res, access.code, access.message);
@@ -37,7 +38,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
         catch (err: any) {
             env.debug.error(`Error exporting data for path "/${path}": `, err);
             if (!res.headersSent) {
-                res.status(500).send(`${err?.stack ?? err?.message ?? err}`);
+                sendUnexpectedError(res, err);
             }
         }
         finally {

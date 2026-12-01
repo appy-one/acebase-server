@@ -21,10 +21,10 @@ interface ErrorLike {
 export const sendError = (res: Response, err: ErrorLike) => {
     res.contentType('application/json');
     if (typeof err.code === 'string') {
-        sendBadRequestError(res, err as { code: string; message: string }); //res.status(400).send({ code: err.code, message: err.message }); // Bad Request
+        sendBadRequestError(res, err as { code: string; message: string });
     }
     else {
-        sendUnexpectedError(res, err as Error); // res.status(500).send({ code: 'unknown', message: 'server error', details: err.message }); // Internal server error
+        sendUnexpectedError(res, err as Error);
     }
 };
 

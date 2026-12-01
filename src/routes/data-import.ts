@@ -1,3 +1,4 @@
+import { PathInfo } from 'acebase-core';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendUnauthorizedError } from '../shared/error';
 
@@ -13,7 +14,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.post(`/import/${env.db.name}/*`, async (req: Request, res) => {
         // Import API
-        const path = req.path.slice(env.db.name.length + 9);
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 9)).path;
         const access = await env.rules.isOperationAllowed(req.user, path, 'import', { context: req.context });
         if (!access.allow) {
             return sendUnauthorizedError(res, access.code, access.message);
@@ -39,7 +40,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
             await ref.import(read, { format, suppress_events });
             res.send({ success: true });
         }
-        catch (err) {
+        catch (err: any) {
             env.debug.error(`Error importing data for path "/${path}": `, err);
             if (!res.headersSent) {
                 res.statusCode = 500;

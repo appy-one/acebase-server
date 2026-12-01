@@ -27,5 +27,5 @@ export class ConnectedClient {
     realtimeQueries: { [id: string]: { path: string; query: Query, options: QueryOptions }} = {};
 
     /** Currently running transactions */
-    transactions: { [id: string]: { id: string; started: number; path: string; context: any; finish?: (val?: any) => Promise<{ cursor?: string }>; timeout: NodeJS.Timeout } } = {};
+    transactions: { [id: string]: { id: string; started: number; path: string; context: any; finish?: (val?: any) => Promise<{ cursor?: string }>; timeout: NodeJS.Timeout, state: 'pending' | 'started' | 'finished' | 'timeout' } } = {};
 }

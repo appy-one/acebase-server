@@ -1,4 +1,4 @@
-import { QueryOptions, Transport } from 'acebase-core';
+import { QueryOptions, Transport, PathInfo } from 'acebase-core';
 import { RouteInitEnvironment, RouteRequest } from '../shared/env';
 import { sendError, sendUnauthorizedError } from '../shared/error';
 
@@ -42,7 +42,7 @@ export const addRoute = (env: RouteInitEnvironment) => {
 
     env.router.post(`/query/${env.db.name}/*`, async (req: Request, res) => {
         // Execute query
-        const path = req.path.slice(env.db.name.length + 8);
+        const path = PathInfo.get(req.path.slice(env.db.name.length + 8)).path;
         const access = await env.rules.isOperationAllowed(req.user, path, 'query', { context: req.context });
         if (!access.allow) {
             return sendUnauthorizedError(res, access.code, access.message);
@@ -62,26 +62,33 @@ export const addRoute = (env: RouteInitEnvironment) => {
             const queryId = data.query_id;
             const clientId = data.client_id;
             const client = env.clients.get(clientId);
+            if (!client) {
+                return sendError(res, { code: 'not_connected', message: 'No websocket connection' });
+            }
             client.realtimeQueries[queryId] = { path, query, options };
 
-            const sendEvent = async (event) => {
+            const sendEvent = async (event: {
+                name: 'add' | 'change' | 'remove';
+                path: string;
+                value: any;
+            }) => {
                 try {
                     const client = env.clients.get(clientId);
                     if (!client) { return cancelSubscription?.(); } // Not connected, stop subscription
-                    if (!(await env.rules.isOperationAllowed(client.user, event.path, 'get', { context: req.context, value: event.value })).allow) {
+                    const access = await env.rules.isOperationAllowed(client.user, event.path, 'get', { context: req.context, value: event.value });
+                    if (!access.allow) {
                         return cancelSubscription?.(); // Access denied, stop subscription
                     }
-                    event.query_id = queryId;
-                    const data = Transport.serialize(event);
+                    const data = Transport.serialize({ ...event, query_id: queryId });
                     client.socket.emit('query-event', data);
                 }
-                catch (err) {
-                    env.debug.error(`Unexpected error orccured trying to send event`);
+                catch (err: any) {
+                    env.debug.error(`Unexpected error orccured trying to send event to client ${clientId}:`, event);
                     env.debug.error(err);
                 }
             };
             options.eventHandler = (event) => {
-                sendEvent(event);
+                sendEvent(event as any);
             };
         }
         try {
@@ -97,7 +104,8 @@ export const addRoute = (env: RouteInitEnvironment) => {
             res.setHeader('AceBase-Context', JSON.stringify(context));
             res.send(Transport.serialize(response));
         }
-        catch(err) {
+        catch(err: any) {
+            env.debug.error(`Error querying data for path "/${path}": `, err);
             sendError(res, { code: 'unknown', message: err.message });
         }
     });

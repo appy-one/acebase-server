@@ -8,7 +8,7 @@ import { isAdmin } from './shared/admin';
 
 type PathRuleFunctionEnvironment = {
     now: number;
-    auth: Pick<DbUserAccountDetails, 'uid'>;
+    auth: Pick<DbUserAccountDetails, 'uid' | 'roles'> | null;
     operation: string;
     context: any;
     vars: any;
@@ -44,6 +44,7 @@ type PathRules = object & {
     '.write'?: PathRule;
 
     // special read rules for all nested data
+    '.get'?: PathRule;
     '.query'?: PathRule;
     '.export'?: PathRule;
     '.reflect'?: PathRule;
@@ -58,14 +59,19 @@ type PathRules = object & {
 
     // custom validation code on data being written to the target path
     '.validate'?: string | PathRuleFunction;
+
+    // Child key rules
+    [key: string]: any;
 }
 type RulesData = {
     rules: PathRules;
 }
 export type RuleValidationFailCode = 'rule' | 'no_rule' | 'private' | 'exception';
-export type HasAccessResult = { allow: boolean; code?: RuleValidationFailCode; message?: string; rule?: PathRule; rulePath?: string; details?: Error } & ({ allow: true } | { allow: false; code: RuleValidationFailCode; message: string; rule?: PathRule; rulePath?: string; details?: Error });
+export type AccessAllowedResult = { allow: true; code?: undefined; message?: undefined; rule?: PathRule; rulePath?: string; details?: undefined };
+export type AccessDeniedResult = { allow: false; code: RuleValidationFailCode; message: string; rule?: PathRule; rulePath?: string; details?: Error };
+export type HasAccessResult = AccessAllowedResult | AccessDeniedResult;
 export class AccessRuleValidationError extends Error {
-    constructor(public result: HasAccessResult) {
+    constructor(public result: AccessDeniedResult) {
         super(result.message);
     }
 }
@@ -97,7 +103,7 @@ export class PathBasedRules {
                 }
                 return obj;
             }
-            catch (err) {
+            catch (err: any) {
                 env.debug.error(`Failed to read rules from "${rulesFilePath}": ${err.message}`);
                 return defaultRules;
             }
@@ -211,7 +217,9 @@ export class PathBasedRules {
             // TODO: implement user.is_admin, so the default admin account can be disabled
             return allow;
         }
-        else if (path.startsWith('__')) {
+        // Normalize path, so that variations like "/__auth__", "//__auth__" or "__auth__/" cannot bypass checks
+        path = PathInfo.get(path).path;
+        if (path.startsWith('__')) {
             // NEW: with the auth database now integrated into the main database,
             // deny access to private resources starting with '__' for non-admins
             return { allow: false, code: 'private', message: `Access to private resource "${path}" not allowed` };
@@ -236,14 +244,14 @@ export class PathBasedRules {
         };
         const env = {
             now: Date.now(),
-            auth: user || null,
+            auth: user ?? null,
             operation,
-            vars: {},
-            context: typeof data?.context === 'object' && data.context !== null ? { ...data.context } : {},
+            vars: {} as Record<string, string>,
+            context: (typeof data?.context === 'object' && data.context !== null ? { ...data.context } : {}) as Record<string, any>,
         };
         const pathInfo = PathInfo.get(path);
         const pathKeys = pathInfo.keys.slice();
-        let rule = this.accessRules.rules;
+        let rule: PathRules | undefined = this.accessRules.rules;
         const rulePathKeys = [] as typeof pathKeys;
         let currentPath = '';
         let isAllowed = false;
@@ -297,7 +305,7 @@ export class PathBasedRules {
                             return { allow: false, code: 'rule', message: `${operation} operation denied to path "${path}" by set rule`, rule, rulePath };
                         }
                     }
-                    catch (err) {
+                    catch (err: any) {
                         // If rule execution throws an exception, don't allow. Can happen when rule is "auth.uid === '...'", and auth is null because the user is not signed in
                         return { allow: false, code: 'exception', message: `${operation} operation denied to path "${path}" by set rule`, rule, rulePath, details: err };
                     }
@@ -310,21 +318,26 @@ export class PathBasedRules {
             if (pathKeys.length === 0) {
                 break;
             }
-            let nextKey = pathKeys.shift() as typeof pathKeys[0];
-            currentPath = PathInfo.get(currentPath).childPath(nextKey);
+            const nextPathKey = pathKeys.shift() as typeof pathKeys[0];
+            currentPath = PathInfo.get(currentPath).childPath(nextPathKey);
             // if nextKey is '*' or '$something', rule[nextKey] will be undefined (or match a variable) so there is no
             // need to change things here for usage of wildcard paths in subscriptions
-            if (typeof rule[nextKey] === 'undefined') {
+            let nextKey: typeof nextPathKey | undefined = nextPathKey;
+            if (typeof rule[nextPathKey] === 'undefined') {
                 // Check if current rule has a wildcard child
-                const wildcardKey = Object.keys(rule).find(key => key ==='*' || key[0] === '$');
+                const wildcardKey: string | undefined = Object.keys(rule).find((key) => key ==='*' || key[0] === '$');
                 if (wildcardKey) {
-                    env[wildcardKey] = nextKey;
-                    env.vars[wildcardKey] = nextKey;
+                    (env as any)[wildcardKey] = nextKey; // TODO: check if this is used anywhere
+                    env.vars[wildcardKey] = nextKey.toString();
                 }
                 nextKey = wildcardKey;
             }
-            nextKey && rulePathKeys.push(nextKey);
-            rule = rule[nextKey];
+            if (nextKey) {
+                rulePathKeys.push(nextKey);
+                rule = rule[nextKey];
+            } else {
+                rule = undefined;
+            }
         }
 
         // Now dig deeper to check nested .validate rules
@@ -402,7 +415,7 @@ export class PathBasedRules {
                         if (result === 'cascade') {
                             this.debug.warn(`Rule at path ${validatePath} returned "cascade", but ${validateEnv.operation} rules always cascade`);
                         }
-                        else if (!['cascade', 'deny', 'allow', true, false].includes(result)) {
+                        else if (!['cascade', 'deny', 'allow', true, false].includes(result as any)) {
                             this.debug.warn(`${validateEnv.operation} rule for path ${validatePath} possibly returned an unintentional value (${JSON.stringify(result)}) which results in outcome "${result ? 'allow' : 'deny'}"`);
                         }
                         if (['cascade', 'deny', 'allow'].includes(result as string)) { return result as 'cascade' | 'deny' | 'allow'; }
@@ -412,7 +425,7 @@ export class PathBasedRules {
                         return { allow: false, code: 'rule', message: `${operation} operation denied to path "${path}" by set rule`, rule: check.validate, rulePath: validatePath };
                     }
                 }
-                catch (err) {
+                catch (err: any) {
                     // If rule execution throws an exception, don't allow. Can happen when rule is "auth.uid === '...'", and auth is null because the user is not signed in
                     return { allow: false, code: 'exception', message: `${operation} operation denied to path "${path}" by set rule`, rule: check.validate, rulePath: validatePath, details: err };
                 }

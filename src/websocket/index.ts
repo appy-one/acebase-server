@@ -1,4 +1,4 @@
-import { ColorStyle, Transport, EventSubscriptionCallback } from 'acebase-core';
+import { ColorStyle, Transport, EventSubscriptionCallback, PathInfo } from 'acebase-core';
 import { ConnectedClient } from '../shared/clients';
 import { RouteInitEnvironment } from '../shared/env';
 import { decodePublicAccessToken } from '../shared/tokens';
@@ -74,13 +74,15 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
         const client = getClientBySocketId(event.socket_id, 'signin');
         if (!client) { return; }
 
+        const accessToken = event.data?.accessToken;
         try {
-            const uid = decodePublicAccessToken(event.data.accessToken, env.tokenSalt).uid;
+            if (!accessToken) { throw new Error('No accesstoken given'); }
+            const uid = decodePublicAccessToken(accessToken, env.tokenSalt).uid;
             client.user = env.authCache.get(uid) || null;
         }
-        catch(err) {
+        catch(err: any) {
             // no way to bind the user
-            env.debug.error(`websocket: invalid access token passed to signin: ${event.data.accessToken}`);
+            env.debug.error(`websocket: invalid access token passed to signin: ${accessToken}`);
         }
     });
 
@@ -89,7 +91,7 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
         // const client = clients.get(socket.id);
         const client = getClientBySocketId(event.socket_id, 'signout');
         if (!client) { return; }
-        client.user = null;
+        delete client.user;
     });
 
     serverManager.on('oauth2-signin', async event => {
@@ -98,16 +100,17 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
         if (!client) { return; }
 
         const request = event.data;
-        const providerName = typeof request === 'string' ? request : request.provider;
         try {
+            if (!request) { throw new Error('Missing request data'); }
+            const providerName = request.provider;
             const provider = env.authProviders[providerName];
             const state = Buffer.from(JSON.stringify({ flow: 'socket', provider: providerName, client_id: client.id })).toString('base64');
             const clientAuthUrl = await provider.init({ redirect_url: `${request.server.protocol}://${request.server.host}:${request.server.port}/ouath2/${env.db.name}/signin`, state, options: request.options });
 
             serverManager.send(event.socket, 'oauth2-signin', { action: 'auth', url: clientAuthUrl });
         }
-        catch(err) {
-            env.debug.error(`websocket: cannot sign in with oauth provider ${providerName}`);
+        catch(err: any) {
+            env.debug.error(`websocket: cannot sign in with oauth provider ${request?.provider}`, err);
             serverManager.send(event.socket, 'oauth2-signin', { error: err.message });
         }
     });
@@ -130,15 +133,18 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
 
     serverManager.on('subscribe', async event => {
         // Client wants to subscribe to events on a node
+        if (typeof event.data !== 'object' || !event.data || !event.data.req_id) { return; }
         const client = getClientBySocketId(event.socket_id, 'subscribe');
         if (!client) { return; }
 
-        const eventName = event.data.event;
-        const subscriptionPath = event.data.path;
+        const eventData = event.data;
+        const eventName = eventData.event;
+        if (typeof eventData.path !== 'string') { return failRequest(event.socket, eventData.req_id, 'invalid_path'); }
+        const subscriptionPath = PathInfo.get(eventData.path).path;
         env.debug.verbose(`Client ${event.socket_id} subscribes to event "${eventName}" on path "/${subscriptionPath}"`.colorize([ColorStyle.bgWhite, ColorStyle.black]));
         const isSubscribed = () => subscriptionPath in client.subscriptions && client.subscriptions[subscriptionPath].some(s => s.event === eventName);
         if (isSubscribed()) {
-            return acknowledgeRequest(event.socket, event.data.req_id);
+            return acknowledgeRequest(event.socket, eventData.req_id);
         }
 
         // Get client
@@ -150,7 +156,7 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
             return failRequest(event.socket, event.data.req_id, 'access_denied');
         }
 
-        const callback = async (err, path: string, currentValue: any, previousValue: any, context: any) => {
+        const callback = async (err: any, path: string, currentValue: any, previousValue: any, context: any) => {
             if (!isSubscribed()) {
                 // Not subscribed anymore. Cancel sending
                 return;
@@ -164,7 +170,7 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
                     // Could potentially be very many callbacks, so
                     // DISABLED: logRef.push({ action: `access_revoked`, uid: client.user ? client.user.uid : '-', path: subscriptionPath });
                     // Only log when user subscribes again
-                    failRequest(event.socket, event.data.req_id, 'access_denied');
+                    failRequest(event.socket, eventData.req_id, 'access_denied');
                 }
                 return;
             }
@@ -196,18 +202,21 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
 
     serverManager.on('unsubscribe', event => {
         // Client unsubscribes from events on a node
+        if (typeof event.data !== 'object' || !event.data || !event.data.req_id) { return; }
         const client = getClientBySocketId(event.socket_id, 'unsubscribe');
         if (!client) { return; }
 
-        const eventName = event.data.event;
-        const subscriptionPath = event.data.path;
+        const eventData = event.data;
+        const eventName = eventData.event;
+        if (typeof eventData.path !== 'string') { return failRequest(event.socket, eventData.req_id, 'invalid_path'); }
+        const subscriptionPath = PathInfo.get(eventData.path).path; // Normalize
         env.debug.verbose(`Client ${event.socket_id} is unsubscribing from event "${eventName || '(any)'}" on path "/${subscriptionPath}"`.colorize([ColorStyle.bgWhite, ColorStyle.black]));
 
         // const client = clients.get(socket.id);
         const pathSubs = client.subscriptions[subscriptionPath];
         if (!pathSubs) {
             // We have no knowledge of any active subscriptions on this path
-            return acknowledgeRequest(event.socket, event.data.req_id);
+            return acknowledgeRequest(event.socket, eventData.req_id);
         }
         let remove = pathSubs;
         if (eventName) {
@@ -224,11 +233,12 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
             // No subscriptions left on this path, remove the path entry
             delete client.subscriptions[subscriptionPath];
         }
-        return acknowledgeRequest(event.socket, event.data.req_id);
+        return acknowledgeRequest(event.socket, eventData.req_id);
     });
 
     serverManager.on('query-unsubscribe', event => {
         // Client unsubscribing from realtime query events
+        if (typeof event.data !== 'object' || !event.data || !event.data.req_id || !event.data.query_id) { return; }
         const client = getClientBySocketId(event.socket_id, 'query-unsubscribe');
         if (!client) { return; }
 
@@ -250,7 +260,8 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
         const LOG_DETAILS = { ip: event.socket.conn.remoteAddress, uid: client.user?.uid ?? null, path: event.data.path };
 
         env.debug.verbose(`Client ${event.socket_id} is sending transaction start request on path "${event.data.path}"`);
-        const data = event.data;
+        if (typeof event.data.path !== 'string') { return serverManager.send(event.socket, 'tx_error', { id: event.data.id, reason: 'invalid_path' }); }
+        const data = { ...event.data, path: PathInfo.get(event.data.path).path };
 
         // Pre-check if reading AND writing is allowed (special transact operation)
         const access = await env.rules.isOperationAllowed(client.user, data.path, 'transact');
@@ -259,13 +270,15 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
             return serverManager.send(event.socket, 'tx_error', { id: data.id, reason: 'access_denied' });
         }
 
-        const tx = {
+        const tx: typeof client.transactions[number] = {
             id: data.id,
+            state: 'pending',
             started: Date.now(),
             path: data.path,
             context: data.context,
             finish: undefined,
             timeout: setTimeout(() => {
+                tx.state = 'timeout';
                 delete client.transactions[tx.id];
                 tx.finish?.(); // Finish without value cancels the transaction
                 env.log.error(LOG_ACTION, 'timeout', LOG_DETAILS);
@@ -280,6 +293,12 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
         env.debug.verbose(`Transaction ${tx.id} starting...`);
 
         const donePromise = env.db.api.transaction(tx.path, async (val) => {
+            if (tx.state !== 'pending') {
+                // state is 'timeout', already 'started' or 'finished'
+                env.debug.error(`Transaction ${tx.id} has state "${tx.state}", canceling transaction`);
+                return; // Return undefined to cancel transaction
+            }
+            tx.state = 'started';
             env.debug.verbose(`Transaction ${tx.id} started with value: `, val);
 
             const access = await env.rules.isOperationAllowed(client.user, data.path, 'get', { value: val, context: tx.context });
@@ -293,6 +312,7 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
             const promise = new Promise((resolve) => {
                 tx.finish = (val?: any) => {
                     env.debug.verbose(`Transaction ${tx.id} finishing with value: `, val);
+                    tx.state = 'finished';
                     resolve(val);
                     return donePromise;
                 };
@@ -311,7 +331,8 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
         const LOG_ACTION = 'socket.transaction.finish';
         const LOG_DETAILS = { ip: event.socket.conn.remoteAddress, uid: client.user?.uid ?? null, path: event.data.path };
 
-        const data = event.data;
+        if (typeof event.data.path !== 'string') { return serverManager.send(event.socket, 'tx_error', { id: event.data.id, reason: 'invalid_path' }); }
+        const data = { ...event.data, path: PathInfo.get(event.data.path).path };
         const tx = client.transactions[data.id];
 
         try {
@@ -322,6 +343,10 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
 
             clearTimeout(tx.timeout);
             delete client.transactions[data.id];
+            if (!tx.finish) {
+                env.log.error(LOG_ACTION, 'wrong_state', { ...LOG_DETAILS, id: data.id, tx_path: tx?.path ?? null });
+                throw new SocketRequestError('wrong_state', 'Transaction has wrong state, did it timeout before it started?');
+            }
 
             const newValue = 'val' in data.value ? Transport.deserialize(data.value) : undefined;
             if (typeof newValue !== 'undefined') {
@@ -336,13 +361,13 @@ export const addWebsocketServer = (env: RouteInitEnvironment) => {
             env.debug.verbose(`Transaction ${tx.id} finished`);
             serverManager.send(event.socket, 'tx_completed', { id: tx.id, context: { cursor } });
         }
-        catch (err) {
+        catch (err: any) {
             if (!(err instanceof SocketRequestError)) {
                 // Other errors have been logged already
                 env.log.error(LOG_ACTION, 'unexpected', LOG_DETAILS, err);
             }
             serverManager.send(event.socket, 'tx_error', { id: tx.id, reason: err.code ?? err.message, data });
-            tx.finish(); // Finish with undefined, canceling the transaction
+            tx.finish?.(); // Finish with undefined, canceling the transaction
         }
 
     });
