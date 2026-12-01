@@ -67,7 +67,7 @@
     "acebase-core": "file:../acebase-core",
     "express": "^4.22.3",
     "socket.io": "^4.8.4",
-    "swagger-jsdoc": "^6.3.0",
+    "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
